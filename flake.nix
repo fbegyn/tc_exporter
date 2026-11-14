@@ -37,7 +37,7 @@
           staticcheck ./collector/
           go test -exec sudo ./collector/ -v
         '';
-        vendorHash = "sha256-cNnbw9L5bx7tAyk9DImtJk6GMpOJnFcl1ReOessN/KE=";
+        vendorHash = "sha256-n2lzsVp5lgDVu0MafplXGNi2rLoArMqfFnzn4o31uvA=";
         ldflags = [
           "-s" "-w"
         ];
