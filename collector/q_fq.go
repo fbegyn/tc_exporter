@@ -10,7 +10,8 @@ import (
 )
 
 var (
-	fqLabels []string = []string{"host", "netns", "linkindex", "link", "type", "handle", "parent"}
+	fqLabels     []string = []string{"host", "netns", "linkindex", "link", "type", "handle", "parent"}
+	fqBandLabels []string = []string{"host", "netns", "linkindex", "link", "type", "handle", "parent", "band"}
 )
 
 // FqCollector is the object that will collect FQ qdisc data for the interface
@@ -34,6 +35,8 @@ type FqCollector struct {
 	horizonDrops        *prometheus.Desc // uint64
 	horizonCaps         *prometheus.Desc // uint64
 	fastpathPackets     *prometheus.Desc // uint64
+	bandDrops           *prometheus.Desc // [3]uint64
+	bandPackets         *prometheus.Desc // [3]uint32
 }
 
 func init() {
@@ -129,6 +132,16 @@ func NewFqCollector(netns map[string][]rtnetlink.LinkMessage, log *slog.Logger) 
 			"FQ fast path packets",
 			fqLabels, nil,
 		),
+		bandDrops: prometheus.NewDesc(
+			prometheus.BuildFQName(namespace, "fq", "band_drops_total"),
+			"FQ drops per priority band",
+			fqBandLabels, nil,
+		),
+		bandPackets: prometheus.NewDesc(
+			prometheus.BuildFQName(namespace, "fq", "band_packets"),
+			"FQ packets queued per priority band",
+			fqBandLabels, nil,
+		),
 	}, nil
 }
 
@@ -151,6 +164,8 @@ func (col *FqCollector) Describe(ch chan<- *prometheus.Desc) {
 		col.throttledFlows,
 		col.timeNextDelayedFlow,
 		col.unthrottleLatencyNs,
+		col.bandDrops,
+		col.bandPackets,
 	}
 
 	for _, d := range ds {
@@ -160,187 +175,37 @@ func (col *FqCollector) Describe(ch chan<- *prometheus.Desc) {
 
 // CollectObject fetches and updates the data the collector is exporting
 func (col *FqCollector) CollectObject(ch chan<- prometheus.Metric, host, ns string, interf rtnetlink.LinkMessage, qd tc.Object) {
-	handleMaj, handleMin := HandleStr(qd.Handle)
-	parentMaj, parentMin := HandleStr(qd.Parent)
+	xs := qd.XStats.Fq
+	if xs == nil {
+		col.logger.Debug("fq xstats are empty for this qdisc", "qdisc", qd)
+		return
+	}
 
-	ch <- prometheus.MustNewConstMetric(
-		col.gcFlows,
-		prometheus.CounterValue,
-		float64(qd.XStats.Fq.GcFlows),
-		host,
-		ns,
-		fmt.Sprintf("%d", interf.Index),
-		interf.Attributes.Name,
-		qd.Kind,
-		fmt.Sprintf("%x:%x", handleMaj, handleMin),
-		fmt.Sprintf("%x:%x", parentMaj, parentMin),
-	)
-	ch <- prometheus.MustNewConstMetric(
-		col.highPrioPackets,
-		prometheus.CounterValue,
-		float64(qd.XStats.Fq.HighPrioPackets),
-		host,
-		ns,
-		fmt.Sprintf("%d", interf.Index),
-		interf.Attributes.Name,
-		qd.Kind,
-		fmt.Sprintf("%x:%x", handleMaj, handleMin),
-		fmt.Sprintf("%x:%x", parentMaj, parentMin),
-	)
-	ch <- prometheus.MustNewConstMetric(
-		col.tcpRetrans,
-		prometheus.GaugeValue,
-		float64(qd.XStats.Fq.TCPRetrans),
-		host,
-		ns,
-		fmt.Sprintf("%d", interf.Index),
-		interf.Attributes.Name,
-		qd.Kind,
-		fmt.Sprintf("%x:%x", handleMaj, handleMin),
-		fmt.Sprintf("%x:%x", parentMaj, parentMin),
-	)
-	ch <- prometheus.MustNewConstMetric(
-		col.throttled,
-		prometheus.GaugeValue,
-		float64(qd.XStats.Fq.Throttled),
-		host,
-		ns,
-		fmt.Sprintf("%d", interf.Index),
-		interf.Attributes.Name,
-		qd.Kind,
-		fmt.Sprintf("%x:%x", handleMaj, handleMin),
-		fmt.Sprintf("%x:%x", parentMaj, parentMin),
-	)
-	ch <- prometheus.MustNewConstMetric(
-		col.flowsPlimit,
-		prometheus.CounterValue,
-		float64(qd.XStats.Fq.FlowsPlimit),
-		host,
-		ns,
-		fmt.Sprintf("%d", interf.Index),
-		interf.Attributes.Name,
-		qd.Kind,
-		fmt.Sprintf("%x:%x", handleMaj, handleMin),
-		fmt.Sprintf("%x:%x", parentMaj, parentMin),
-	)
-	ch <- prometheus.MustNewConstMetric(
-		col.pktsTooLong,
-		prometheus.CounterValue,
-		float64(qd.XStats.Fq.PktsTooLong),
-		host,
-		ns,
-		fmt.Sprintf("%d", interf.Index),
-		interf.Attributes.Name,
-		qd.Kind,
-		fmt.Sprintf("%x:%x", handleMaj, handleMin),
-		fmt.Sprintf("%x:%x", parentMaj, parentMin),
-	)
-	ch <- prometheus.MustNewConstMetric(
-		col.allocationErrors,
-		prometheus.CounterValue,
-		float64(qd.XStats.Fq.AllocationErrors),
-		host,
-		ns,
-		fmt.Sprintf("%d", interf.Index),
-		interf.Attributes.Name,
-		qd.Kind,
-		fmt.Sprintf("%x:%x", handleMaj, handleMin),
-		fmt.Sprintf("%x:%x", parentMaj, parentMin),
-	)
-	ch <- prometheus.MustNewConstMetric(
-		col.timeNextDelayedFlow,
-		prometheus.CounterValue,
-		float64(qd.XStats.Fq.TimeNextDelayedFlow),
-		host,
-		ns,
-		fmt.Sprintf("%d", interf.Index),
-		interf.Attributes.Name,
-		qd.Kind,
-		fmt.Sprintf("%x:%x", handleMaj, handleMin),
-		fmt.Sprintf("%x:%x", parentMaj, parentMin),
-	)
-	ch <- prometheus.MustNewConstMetric(
-		col.flows,
-		prometheus.CounterValue,
-		float64(qd.XStats.Fq.Flows),
-		host,
-		ns,
-		fmt.Sprintf("%d", interf.Index),
-		interf.Attributes.Name,
-		qd.Kind,
-		fmt.Sprintf("%x:%x", handleMaj, handleMin),
-		fmt.Sprintf("%x:%x", parentMaj, parentMin),
-	)
-	ch <- prometheus.MustNewConstMetric(
-		col.inactiveFlows,
-		prometheus.CounterValue,
-		float64(qd.XStats.Fq.InactiveFlows),
-		host,
-		ns,
-		fmt.Sprintf("%d", interf.Index),
-		interf.Attributes.Name,
-		qd.Kind,
-		fmt.Sprintf("%x:%x", handleMaj, handleMin),
-		fmt.Sprintf("%x:%x", parentMaj, parentMin),
-	)
-	ch <- prometheus.MustNewConstMetric(
-		col.throttledFlows,
-		prometheus.CounterValue,
-		float64(qd.XStats.Fq.ThrottledFlows),
-		host,
-		ns,
-		fmt.Sprintf("%d", interf.Index),
-		interf.Attributes.Name,
-		qd.Kind,
-		fmt.Sprintf("%x:%x", handleMaj, handleMin),
-		fmt.Sprintf("%x:%x", parentMaj, parentMin),
-	)
-	ch <- prometheus.MustNewConstMetric(
-		col.ceMark,
-		prometheus.CounterValue,
-		float64(qd.XStats.Fq.CEMark),
-		host,
-		ns,
-		fmt.Sprintf("%d", interf.Index),
-		interf.Attributes.Name,
-		qd.Kind,
-		fmt.Sprintf("%x:%x", handleMaj, handleMin),
-		fmt.Sprintf("%x:%x", parentMaj, parentMin),
-	)
-	ch <- prometheus.MustNewConstMetric(
-		col.horizonDrops,
-		prometheus.CounterValue,
-		float64(qd.XStats.Fq.HorizonDrops),
-		host,
-		ns,
-		fmt.Sprintf("%d", interf.Index),
-		interf.Attributes.Name,
-		qd.Kind,
-		fmt.Sprintf("%x:%x", handleMaj, handleMin),
-		fmt.Sprintf("%x:%x", parentMaj, parentMin),
-	)
-	ch <- prometheus.MustNewConstMetric(
-		col.horizonCaps,
-		prometheus.CounterValue,
-		float64(qd.XStats.Fq.HorizonCaps),
-		host,
-		ns,
-		fmt.Sprintf("%d", interf.Index),
-		interf.Attributes.Name,
-		qd.Kind,
-		fmt.Sprintf("%x:%x", handleMaj, handleMin),
-		fmt.Sprintf("%x:%x", parentMaj, parentMin),
-	)
-	ch <- prometheus.MustNewConstMetric(
-		col.fastpathPackets,
-		prometheus.CounterValue,
-		float64(qd.XStats.Fq.FastpathPackets),
-		host,
-		ns,
-		fmt.Sprintf("%d", interf.Index),
-		interf.Attributes.Name,
-		qd.Kind,
-		fmt.Sprintf("%x:%x", handleMaj, handleMin),
-		fmt.Sprintf("%x:%x", parentMaj, parentMin),
-	)
+	labels := objectLabels(host, ns, interf, qd)
+	emit := func(desc *prometheus.Desc, vt prometheus.ValueType, v float64, labels []string) {
+		ch <- prometheus.MustNewConstMetric(desc, vt, v, labels...)
+	}
+
+	emit(col.gcFlows, prometheus.CounterValue, float64(xs.GcFlows), labels)
+	emit(col.highPrioPackets, prometheus.CounterValue, float64(xs.HighPrioPackets), labels)
+	emit(col.tcpRetrans, prometheus.GaugeValue, float64(xs.TCPRetrans), labels)
+	emit(col.throttled, prometheus.GaugeValue, float64(xs.Throttled), labels)
+	emit(col.flowsPlimit, prometheus.CounterValue, float64(xs.FlowsPlimit), labels)
+	emit(col.pktsTooLong, prometheus.CounterValue, float64(xs.PktsTooLong), labels)
+	emit(col.allocationErrors, prometheus.CounterValue, float64(xs.AllocationErrors), labels)
+	emit(col.timeNextDelayedFlow, prometheus.GaugeValue, float64(xs.TimeNextDelayedFlow), labels)
+	emit(col.flows, prometheus.CounterValue, float64(xs.Flows), labels)
+	emit(col.inactiveFlows, prometheus.CounterValue, float64(xs.InactiveFlows), labels)
+	emit(col.throttledFlows, prometheus.CounterValue, float64(xs.ThrottledFlows), labels)
+	emit(col.unthrottleLatencyNs, prometheus.GaugeValue, float64(xs.UnthrottleLatencyNs), labels)
+	emit(col.ceMark, prometheus.CounterValue, float64(xs.CEMark), labels)
+	emit(col.horizonDrops, prometheus.CounterValue, float64(xs.HorizonDrops), labels)
+	emit(col.horizonCaps, prometheus.CounterValue, float64(xs.HorizonCaps), labels)
+	emit(col.fastpathPackets, prometheus.CounterValue, float64(xs.FastpathPackets), labels)
+
+	for band := range xs.BandDrops {
+		bandLabels := append(labels[:len(labels):len(labels)], fmt.Sprintf("%d", band))
+		emit(col.bandDrops, prometheus.CounterValue, float64(xs.BandDrops[band]), bandLabels)
+		emit(col.bandPackets, prometheus.GaugeValue, float64(xs.BandPktCount[band]), bandLabels)
+	}
 }

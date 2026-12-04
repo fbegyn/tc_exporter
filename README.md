@@ -44,3 +44,27 @@ fq_codel = true
 htb_qdisc = true
 htb_class = true
 ```
+
+## Metrics
+
+The `qdisc` and `class` collectors export the generic statistics of every
+qdisc and class as `tc_{qdisc,class}_*`:
+
+* `bytes_total`, `packets_total`, `drops_total`, `overlimits_total`,
+  `requeues_total` (counters)
+* `qlen_total`, `backlog_total` (gauges)
+* `bps`, `pps` (gauges): taken from the kernel's 64-bit rate estimator when
+  available, then the 32-bit rate estimator, then the legacy stats.
+* `hw_bytes_total`, `hw_packets_total` (counters): hardware-offloaded traffic,
+  only exported when the driver reports it.
+
+The qdisc-specific collectors (`cake`, `fq`, `fq_codel`, ...) export each
+qdisc's extended statistics (`XStats`). Per-tin (`cake`) and per-band (`fq`)
+statistics carry an extra `tin`/`band` label.
+
+### Breaking changes
+
+* `tc_class_requeque_total` was renamed to `tc_class_requeues_total`.
+* `tc_{qdisc,class}_qlen_total` and `tc_{qdisc,class}_backlog_total` are now
+  exported as gauges instead of counters.
+* `tc_fq_time_next_delayed_flow` is now exported as a gauge instead of a counter.

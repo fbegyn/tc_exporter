@@ -9,20 +9,8 @@ import (
 	tcexporter "github.com/fbegyn/tc_exporter/collector"
 	"github.com/florianl/go-tc"
 	"github.com/jsimonetti/rtnetlink"
-	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/testutil"
 )
-
-type cakeCollectorAdapter struct {
-	col    tcexporter.ObjectCollector
-	interf rtnetlink.LinkMessage
-	qd     tc.Object
-}
-
-func (a cakeCollectorAdapter) Describe(ch chan<- *prometheus.Desc) { a.col.Describe(ch) }
-func (a cakeCollectorAdapter) Collect(ch chan<- prometheus.Metric) {
-	a.col.CollectObject(ch, "host", "default", a.interf, a.qd)
-}
 
 func TestCakeCollector(t *testing.T) {
 	u32 := func(v uint32) *uint32 { return &v }
@@ -65,7 +53,7 @@ tc_cake_tin_sent_bytes{handle="8001:0",host="host",link="eth0",linkindex="3",net
 tc_cake_tin_sent_packets{handle="8001:0",host="host",link="eth0",linkindex="3",netns="default",parent="ffff:ffff",tin="0",type="cake"} 10
 tc_cake_tin_sent_packets{handle="8001:0",host="host",link="eth0",linkindex="3",netns="default",parent="ffff:ffff",tin="1",type="cake"} 20
 `
-	adapter := cakeCollectorAdapter{col: col, interf: interf, qd: qd}
+	adapter := objectCollectorAdapter{col: col, interf: interf, qd: qd}
 	if err := testutil.CollectAndCompare(adapter, strings.NewReader(expected)); err != nil {
 		t.Errorf("unexpected cake metrics:\n%v", err)
 	}
